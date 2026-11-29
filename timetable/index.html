@@ -206,7 +206,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     // session counts (teaching only)
     Object.keys(state.courses).forEach(function (k) {
       var c = state.courses[k]; var n = teach.filter(function (s) { return s.c === k; }).length;
-      if (n !== c.target) add(c.cohort, c.name + " has " + n + " of " + c.target + " sessions", n < c.target ? "Add " + (c.target - n) + " more." : "Remove " + (n - c.target) + ".");
+      if (n < c.target) add(c.cohort, c.name + " has " + n + " of " + c.target + " sessions", "Add " + (c.target - n) + " more.");
     });
     list.forEach(function (s) {
       var c = course(s), r = c.rules || {}, wk = isoWeek(s.d), dow = utc(s.d).getUTCDay(), when = fmt(s.d) + " " + SLOTNAME[s.slot];
@@ -515,7 +515,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         h("div", { style: "min-width:0" }, h("div", { class: "n" }, c.name), h("div", { class: "m" }, c.da + (c.ects ? " · " + c.ects + " ECTS" : "") + " · ",
           canEdit ? h("input", { class: "lect", id: "lect-" + k, value: c.lect, placeholder: "Add lecturer", "aria-label": "Lecturer for " + c.name,
             onchange: function (e) { var v = e.target.value.trim(); if (v !== c.lect) commit(function () { c.lect = v; }); } }) : (c.lect || "lecturers to be added")), h("div", { class: "m ex" }, exl)),
-        h("span", { class: "tally" + (n !== c.target ? " off" : "") }, n + " / " + c.target),
+        h("span", { class: "tally" + (n < c.target ? " off" : "") }, n + " / " + c.target),
         canEdit ? h("button", { class: "btn", onclick: function () { placing = k; sel = null; picking = null; render(); } }, "+ Add") : h("span")));
     });
     var mineChecks = checks.filter(function (c) { return c.tab === tab; });
