@@ -54,6 +54,7 @@ h1{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;mar
 .banner.tool{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;box-shadow:0 6px 18px -8px rgba(0,0,0,.35)}
 .banner .grow{flex:1 1 260px;min-width:0}
 .banner label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.banner input.wknum{width:64px}
 .banner input{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;padding:5px 8px;width:170px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
 .seg button{border:0;background:var(--surface);padding:5px 10px;font-size:13px;cursor:pointer}
@@ -155,7 +156,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   var state = clone(saved);
   var undoStack = [];
   var dirty = false;
-  var sel = null, placing = null, picking = null, pickMode = "person", pickKind = "teach";
+  var sel = null, placing = null, picking = null, clip = null, pickMode = "person", pickKind = "teach";
   var KIND = { exam: "Exam", reexam: "Re-exam" };
   var editKey = ""; try { var km = location.hash.match(/edit=([^&]+)/); if (km) editKey = decodeURIComponent(km[1]); } catch (e) {}
   var canEdit = !!editKey, readOnlyReason = "", saving = false, statusMsg = "", conflict = null;
@@ -280,12 +281,45 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   function addSession(k, d, slot) {
     commit(function () { var s = { id: nextId(), c: k, d: d, slot: slot, mode: pickMode }; if (pickKind !== "teach") s.kind = pickKind; state.sessions.push(s); if (!placing) sel = s.id; });
   }
+  var COPY_FIELDS = ["kind", "label", "who", "time"];
+  function copyOf(src, d, slot) {
+    var s = { id: nextId(), c: src.c, d: d, slot: slot, mode: src.mode || "person" };
+    COPY_FIELDS.forEach(function (k) { if (src[k] !== undefined) s[k] = src[k]; });
+    return s;
+  }
+  function copySel() {
+    var s = byId(sel); if (!s || s.reserve) return;
+    clip = { c: s.c, mode: s.mode }; COPY_FIELDS.forEach(function (k) { if (s[k] !== undefined) clip[k] = s[k]; });
+    sel = null; placing = null; picking = null; statusMsg = ""; render();
+  }
+  function pasteAt(d, slot) { commit(function () { state.sessions.push(copyOf(clip, d, slot)); }); }
+  function slotTaken(cohort, d, slot) {
+    return state.sessions.some(function (x) { return x.d === d && x.slot === slot && course(x).cohort === cohort; });
+  }
+  function repeatWeekly(id, toWeek) {
+    var s = byId(id); if (!s) return;
+    var from = isoWeek(s.d), dow = (utc(s.d).getUTCDay() + 6) % 7, cohort = course(s).cohort;
+    var added = 0, hol = 0, busy = 0;
+    commit(function () {
+      for (var w = from + 1; w <= toWeek; w++) {
+        var d = iso(addDays(weekMonday(state.year, w), dow));
+        if (state.holidays[d]) { hol++; continue; }
+        if (slotTaken(cohort, d, s.slot)) { busy++; continue; }
+        state.sessions.push(copyOf(s, d, s.slot)); added++;
+      }
+    });
+    var skipped = [];
+    if (hol) skipped.push(hol + (hol > 1 ? " holidays" : " holiday"));
+    if (busy) skipped.push(busy + (busy > 1 ? " slots already taken" : " slot already taken"));
+    statusMsg = "Added " + added + (added === 1 ? " copy" : " copies") + (skipped.length ? " (skipped " + skipped.join(" and ") + ")" : "");
+    render();
+  }
   function snap() { return clone({ sessions: state.sessions, courses: state.courses }); }
   function undo() { if (!undoStack.length) return; var u = undoStack.pop(); if (Array.isArray(u)) state.sessions = u; else { state.sessions = u.sessions; state.courses = u.courses; } dirty = undoStack.length > 0 || JSON.stringify([state.sessions, state.courses]) !== JSON.stringify([saved.sessions, saved.courses]); if (sel && !byId(sel)) sel = null; render(); }
   function discard() { state = clone(saved); undoStack = []; dirty = false; sel = null; placing = null; statusMsg = ""; render(); }
 
   // ---------------------------------------------------------------- storage (Cloudflare Worker)
-  function setReadOnly(msg) { canEdit = false; readOnlyReason = msg; sel = null; placing = null; picking = null; }
+  function setReadOnly(msg) { canEdit = false; readOnlyReason = msg; sel = null; placing = null; picking = null; clip = null; }
   function api(path, opts) {
     opts = opts || {}; opts.cache = "no-store"; opts.headers = opts.headers || {};
     if (editKey) opts.headers["X-Edit-Key"] = editKey;
@@ -397,7 +431,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     state.tabs.forEach(function (x) {
       var n = checks.filter(function (c) { return c.tab === x.id; }).length;
       tabs.appendChild(h("button", { class: "tab", role: "tab", "aria-selected": x.id === tab ? "true" : "false",
-        onclick: function () { tab = x.id; store("tt-tab", tab); sel = null; placing = null; picking = null; render(); } },
+        onclick: function () { tab = x.id; store("tt-tab", tab); sel = null; placing = null; picking = null; clip = null; render(); } },
         h("b", null, x.name), h("span", null, x.sub), n ? h("span", { class: "count", title: n + " issue(s)" }, String(n)) : null));
     });
     app.appendChild(tabs);
@@ -412,7 +446,13 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         h("button", { "aria-pressed": pickMode === "person" ? "true" : "false", onclick: function () { pickMode = "person"; render(); } }, "In person"),
         h("button", { "aria-pressed": pickMode === "online" ? "true" : "false", onclick: function () { pickMode = "online"; render(); } }, "Online"));
     }
-    if (picking && canEdit) {
+    if (clip && canEdit) {
+      var cc = state.courses[clip.c];
+      app.appendChild(h("div", { class: "banner tool" },
+        h("div", { class: "grow" }, "Pasting ", h("b", null, (clip.kind ? KIND[clip.kind] + ": " : "") + cc.name + (clip.mode === "online" ? " (online)" : "")),
+          ". Click each slot where you want a copy.", h("div", { class: "sub" }, "Undo removes the last copy. Press Done or Esc when finished.")),
+        h("button", { class: "btn primary", onclick: function () { clip = null; render(); } }, "Done")));
+    } else if (picking && canEdit) {
       var pk = h("div", { class: "picker" }, kindToggle(), modeToggle());
       Object.keys(state.courses).forEach(function (k) {
         var c = state.courses[k]; if (c.cohort !== t.cohort) return;
@@ -440,6 +480,14 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
           h("button", { "aria-pressed": s.mode === "online" ? "true" : "false", onclick: function () { if (s.mode !== "online") commit(function () { s.mode = "online"; }); } }, "Online")) : null,
         canEdit ? h("label", { for: "f-who" }, "Lecturer", lectIn) : null,
         canEdit ? h("label", { for: "f-label" }, "Label", labIn) : null,
+        canEdit && !s.reserve ? h("button", { class: "btn", onclick: copySel, title: "Copy this session, then click slots to paste it (Ctrl+C)" }, "Copy") : null,
+        canEdit && !s.reserve ? (function () {
+          var wk = isoWeek(s.d), last = state.weeks[1];
+          if (wk >= last) return null;
+          var inp = h("input", { id: "f-rep", type: "number", min: String(wk + 1), max: String(last), value: String(Math.min(wk + 6, last)), class: "wknum", "aria-label": "Repeat until week" });
+          return h("label", { for: "f-rep" }, "Repeat weekly to week", inp,
+            h("button", { class: "btn", onclick: function () { var v = parseInt(inp.value, 10); if (v > wk && v <= last) repeatWeekly(s.id, v); } }, "Repeat"));
+        })() : null,
         canEdit ? h("button", { class: "btn danger", onclick: function () { var id = s.id; commit(function () { state.sessions = state.sessions.filter(function (x) { return x.id !== id; }); sel = null; }); } }, "Delete") : null,
         h("button", { class: "btn", onclick: function () { sel = null; render(); } }, "Close")));
     }
@@ -463,11 +511,11 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         if (state.holidays[d]) { grid.appendChild(h("div", { class: "cell hol", title: state.holidays[d] }, h("em", null, state.holidays[d]))); return; }
         ["AM", "PM"].forEach(function (slot) {
           var here = mine.filter(function (x) { return x.d === d && x.slot === slot; });
-          var cell = h("div", { class: "cell" + (slot === "AM" ? " am" : "") + (here.length > 1 ? " two" : "") + ((sel || placing) && canEdit ? " target" : "") + (picking && picking.d === d && picking.slot === slot ? " picked" : ""), "data-d": d, "data-slot": slot,
+          var cell = h("div", { class: "cell" + (slot === "AM" ? " am" : "") + (here.length > 1 ? " two" : "") + ((sel || placing || clip) && canEdit ? " target" : "") + (picking && picking.d === d && picking.slot === slot ? " picked" : ""), "data-d": d, "data-slot": slot,
             "aria-label": dn + " " + fmt(d) + " " + SLOTNAME[slot] });
           cell.addEventListener("click", function (e) {
             if (!canEdit || e.target.closest(".chip")) return;
-            if (placing) addSession(placing, d, slot); else if (sel) move(sel, d, slot); else { picking = { d: d, slot: slot }; render(); }
+            if (clip) pasteAt(d, slot); else if (placing) addSession(placing, d, slot); else if (sel) move(sel, d, slot); else { picking = { d: d, slot: slot }; render(); }
           });
           cell.addEventListener("dragover", function (e) { if (!canEdit) return; e.preventDefault(); cell.classList.add("drop"); });
           cell.addEventListener("dragleave", function () { cell.classList.remove("drop"); });
@@ -478,7 +526,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
             var sub = x.reserve ? c.lect + " · reserve" : lvl + (wtxt ? wtxt.replace(/\s*\/\s*/g, ", ") : "lecturer TBC") + (x.mode === "online" ? " · online" : "");
             var chip = h("button", { class: "chip" + (x.mode === "online" ? " online" : "") + (x.reserve ? " reserve" : "") + (x.kind ? " " + x.kind : "") + (x.id === sel ? " sel" : "") + (bad[x.id] ? " bad" : ""),
               style: "--c:" + c.color, draggable: canEdit ? "true" : null, title: c.name + " · " + (wtxt || "lecturer TBC") + (x.time ? " · " + x.time : ""),
-              onclick: function (e) { e.stopPropagation(); placing = null; picking = null; sel = sel === x.id ? null : x.id; render(); },
+              onclick: function (e) { e.stopPropagation(); placing = null; picking = null; clip = null; sel = sel === x.id ? null : x.id; render(); },
               ondragstart: function (e) { e.dataTransfer.setData("text/plain", x.id); e.dataTransfer.effectAllowed = "move"; } },
               h("span", { class: "l" }, (x.kind ? KIND[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")), h("span", { class: "w" }, sub));
             cell.appendChild(chip);
@@ -493,7 +541,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         h("span", { class: ne ? (ne >= 3 ? "hi" : "") : "zero", style: "--n:" + Math.min(ne, 4) }, ne ? String(ne) : "–")));
     });
     if (!canEdit && !readOnlyReason) app.appendChild(h("div", { class: "hint" }, "You're viewing the timetable. To make changes, open it with the edit link."));
-    if (canEdit && !sel && !placing && !picking) app.appendChild(h("div", { class: "hint" }, "Click an empty slot to add a teaching session, exam or re-exam. Click a session to edit, move or delete it, or drag it to another slot."));
+    if (canEdit && !sel && !placing && !picking && !clip) app.appendChild(h("div", { class: "hint" }, "Click an empty slot to add a teaching session, exam or re-exam. Click a session to edit, move, copy, repeat weekly or delete it, or drag it to another slot."));
     var scroller = h("div", { class: "scroller" + (canEdit ? " editable" : "") }, grid);
     app.appendChild(scroller); scroller.scrollLeft = sx; if (window.scrollY !== sy) window.scrollTo(0, sy);
     app.appendChild(h("div", { class: "key" },
@@ -551,7 +599,13 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   }
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && (sel || placing || picking)) { sel = null; placing = null; picking = null; render(); }
+    if (e.key === "Escape" && (sel || placing || picking || clip)) { sel = null; placing = null; picking = null; clip = null; render(); }
+    var inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if ((e.ctrlKey || e.metaKey) && !inField && canEdit) {
+      var key = e.key.toLowerCase();
+      if (key === "c" && sel) { e.preventDefault(); copySel(); }
+      else if (key === "v" && clip && picking) { e.preventDefault(); var p = picking; picking = null; pasteAt(p.d, p.slot); }
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
   });
 
