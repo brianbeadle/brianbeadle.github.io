@@ -99,6 +99,9 @@ h1{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;mar
 .chip{position:relative}
 .chip.bad{padding-right:17px}
 .cell.two{flex-direction:row}
+.cell.two .chip{flex:1 1 0;min-width:0;overflow:hidden}
+.cell.two .chip .l{font-size:10.5px;overflow-wrap:anywhere}
+.cell.two .chip .w{overflow-wrap:anywhere}
 .load{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
 .exams span{background:color-mix(in srgb,var(--accent) calc(16% + var(--n) * 18%),var(--surface))}
 .exams span.hi{color:var(--accent-fg)}
@@ -152,7 +155,36 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var SLOTNAME = { AM: "morning", PM: "afternoon" };
 
+  // Tabs and courses this version of the page expects. Missing ones are added to the
+  // saved timetable (nothing existing is changed); an editor then presses Save to store them.
+  var REQUIRED = {
+    tabLevels: { s2: "BA", s4: "BA", s4s: "BA", s6: "BA", m2: "MA" },
+    tabs: [{ id: "m2", name: "Semester 2", sub: "Arctic Social Sciences", cohort: "M2", level: "MA", after: "s6" }],
+    courses: {
+      MAVT: { cohort: "M2", short: "Applied Phil. of Science", name: "Applied Philosophy of Science", da: "Anvendt videnskabsteori", lect: "", target: 7, ects: "5", color: "#5A6FA8", track: "all", rules: {} },
+      MIPO: { cohort: "M2", short: "Int. Political Economy", name: "International Political Economy", da: "International politisk økonomi", lect: "", target: 7, ects: "5", color: "#2E8C83", track: "all", rules: {} },
+      MAGN: { cohort: "M2", short: "Arctic Governance", name: "Arctic Governance of Natural Resources", da: "Arktisk governance af naturressourcer", lect: "", target: 12, ects: "10", color: "#6E8B2E", track: "all", rules: {} },
+      MV2C: { cohort: "M2", short: "Elective 2C", name: "Elective 2C: Foreign and Security Policy in the Arctic", da: "Valgfag 2C: Udenrigs- og sikkerhedspolitik i Arktis", lect: "", target: 12, ects: "10", color: "#A0522D", track: "all", elective: "VF2", rules: {} },
+      MV2D: { cohort: "M2", short: "Elective 2D", name: "Elective 2D: Local Communities and Settlements", da: "Valgfag 2D: Lokalsamfund, community og bygd", lect: "", target: 12, ects: "10", color: "#9B4F8C", track: "all", elective: "VF2", rules: {} }
+    },
+    notes: ["Master's: in spring 2027 the Arctic Social Sciences intake (autumn 2026) is in semester 2, and the Business Economics intake (autumn 2025) is in semester 4 (thesis), whose teaching is the master's seminar on the BA Semester 6 tab. Electives 2C and 2D are alternatives, so they may run at the same time."]
+  };
+  function ensureStructure(st) {
+    var changed = false;
+    st.tabs.forEach(function (tb) { var lv = REQUIRED.tabLevels[tb.id]; if (lv && tb.level !== lv) { tb.level = lv; changed = true; } });
+    REQUIRED.tabs.forEach(function (nt) {
+      if (st.tabs.some(function (tb) { return tb.id === nt.id; })) return;
+      var copy = clone(nt); delete copy.after;
+      var i = st.tabs.map(function (tb) { return tb.id; }).indexOf(nt.after);
+      st.tabs.splice(i >= 0 ? i + 1 : st.tabs.length, 0, copy); changed = true;
+    });
+    Object.keys(REQUIRED.courses).forEach(function (k) { if (!st.courses[k]) { st.courses[k] = clone(REQUIRED.courses[k]); changed = true; } });
+    st.notes = st.notes || [];
+    REQUIRED.notes.forEach(function (n) { if (st.notes.indexOf(n) < 0) { st.notes.push(n); changed = true; } });
+    return changed;
+  }
   var saved = JSON.parse(document.getElementById("state").textContent);
+  ensureStructure(saved);
   var state = clone(saved);
   var undoStack = [];
   var dirty = false;
@@ -251,10 +283,12 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     Object.keys(slots).forEach(function (key) {
       var g = slots[key]; if (g.length < 2) return;
       var tracks = g.map(function (s) { return course(s).track; });
-      var parallelOk = g.length === 2 && tracks.indexOf("BA") >= 0 && tracks.indexOf("MA") >= 0;
+      var parallelOk = (g.length === 2 && tracks.indexOf("BA") >= 0 && tracks.indexOf("MA") >= 0) ||
+        (g.every(function (s) { return course(s).elective && course(s).elective === course(g[0]).elective; }) &&
+         g.map(function (s) { return s.c; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).length === g.length);
       if (!parallelOk) {
         var t = state.tabs.filter(function (t) { return t.cohort === course(g[0]).cohort; })[0];
-        add(course(g[0]).cohort, (t ? t.name : "Students") + " have " + g.length + " sessions at once: " + fmt(g[0].d) + " " + SLOTNAME[g[0].slot], "Students can only be in one place.", g.map(function (s) { return s.id; }));
+        add(course(g[0]).cohort, (t ? (t.level ? t.level + " " : "") + t.name + " students" : "Students") + " have " + g.length + " sessions at once: " + fmt(g[0].d) + " " + SLOTNAME[g[0].slot], "Students can only be in one place.", g.map(function (s) { return s.id; }));
       }
     });
     // lecturer double-booked (across semesters)
@@ -325,9 +359,12 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     if (editKey) opts.headers["X-Edit-Key"] = editKey;
     return fetch(API_URL + path, opts);
   }
+  var structureAdded = false;
   function adopt(doc) {
-    saved = doc.state; state = clone(saved); serverVersion = doc.version; serverSavedAt = doc.savedAt;
-    undoStack = []; dirty = false; sel = null; notStored = false;
+    saved = doc.state; serverVersion = doc.version; serverSavedAt = doc.savedAt;
+    state = clone(saved);
+    structureAdded = ensureStructure(state);
+    undoStack = []; dirty = structureAdded && canEdit; sel = null; notStored = false;
   }
   function load() {
     return api("/state").then(function (r) {
@@ -350,7 +387,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       saving = false;
       if (res.status === 200) {
         saved = clone(state); serverVersion = res.data.version; serverSavedAt = res.data.savedAt;
-        undoStack = []; dirty = false; notStored = false; offline = false; versions = null; statusMsg = "Saved";
+        undoStack = []; dirty = false; notStored = false; offline = false; versions = null; structureAdded = false; statusMsg = "Saved";
       } else if (res.status === 409) {
         conflict = res.data.current; statusMsg = "";
       } else if (res.status === 403) {
@@ -416,11 +453,12 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       bar.appendChild(h("button", { class: "btn primary", onclick: save, disabled: !dirty || saving || !loaded || !!conflict }, "Save"));
     }
     app.appendChild(h("div", { class: "top" },
-      h("div", null, h("h1", null, "Spring 2027 Timetable"), h("div", { class: "sub" }, "BA Arctic Social Sciences & Business Economics, Ilisimatusarfik · Morning " + state.slotTimes.AM + " · Afternoon " + state.slotTimes.PM)),
+      h("div", null, h("h1", null, "Spring 2027 Timetable"), h("div", { class: "sub" }, "Arctic Social Sciences & Business Economics (BA and MA), Ilisimatusarfik · Morning " + state.slotTimes.AM + " · Afternoon " + state.slotTimes.PM)),
       bar));
     if (readOnlyReason) app.appendChild(h("div", { class: "banner" }, h("div", { class: "grow" }, readOnlyReason)));
     if (offline) app.appendChild(h("div", { class: "banner warn" }, h("div", { class: "grow" }, "Couldn't reach the timetable storage, so this shows the copy built into the page. Saving won't work until the connection is back."),
       h("button", { class: "btn", onclick: function () { offline = false; loaded = false; render(); load(); } }, "Try again")));
+    if (structureAdded && dirty && canEdit && !offline) app.appendChild(h("div", { class: "banner" }, h("div", { class: "grow" }, "This version of the page adds new tabs or courses (for example the master's tab). Press Save once to store them for everyone.")));
     if (notStored && canEdit && !offline) app.appendChild(h("div", { class: "banner" }, h("div", { class: "grow" }, "The timetable isn't stored online yet. Press Save once to store it; after that everyone with the link sees the saved version.")));
     if (conflict) app.appendChild(h("div", { class: "banner warn" },
       h("div", { class: "grow" }, "Someone else saved a newer version while you were editing" + (conflict.savedAt ? " (" + new Date(conflict.savedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + ")" : "") + ". Load theirs, or overwrite it with yours."),
@@ -432,7 +470,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       var n = checks.filter(function (c) { return c.tab === x.id; }).length;
       tabs.appendChild(h("button", { class: "tab", role: "tab", "aria-selected": x.id === tab ? "true" : "false",
         onclick: function () { tab = x.id; store("tt-tab", tab); sel = null; placing = null; picking = null; clip = null; render(); } },
-        h("b", null, x.name), h("span", null, x.sub), n ? h("span", { class: "count", title: n + " issue(s)" }, String(n)) : null));
+        h("b", null, (x.level ? x.level + " " : "") + x.name), h("span", null, x.sub), n ? h("span", { class: "count", title: n + " issue(s)" }, String(n)) : null));
     });
     app.appendChild(tabs);
     // inspector / placing banner
@@ -481,6 +519,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         canEdit ? h("label", { for: "f-who" }, "Lecturer", lectIn) : null,
         canEdit ? h("label", { for: "f-label" }, "Label", labIn) : null,
         canEdit && !s.reserve ? h("button", { class: "btn", onclick: copySel, title: "Copy this session, then click slots to paste it (Ctrl+C)" }, "Copy") : null,
+        canEdit ? h("button", { class: "btn", title: "Add a second session in the same slot, e.g. a parallel elective", onclick: function () { var p = { d: s.d, slot: s.slot }; sel = null; picking = p; render(); } }, "Add another here") : null,
         canEdit && !s.reserve ? (function () {
           var wk = isoWeek(s.d), last = state.weeks[1];
           if (wk >= last) return null;
@@ -526,7 +565,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
             var sub = x.reserve ? c.lect + " · reserve" : lvl + (wtxt ? wtxt.replace(/\s*\/\s*/g, ", ") : "lecturer TBC") + (x.mode === "online" ? " · online" : "");
             var chip = h("button", { class: "chip" + (x.mode === "online" ? " online" : "") + (x.reserve ? " reserve" : "") + (x.kind ? " " + x.kind : "") + (x.id === sel ? " sel" : "") + (bad[x.id] ? " bad" : ""),
               style: "--c:" + c.color, draggable: canEdit ? "true" : null, title: c.name + " · " + (wtxt || "lecturer TBC") + (x.time ? " · " + x.time : ""),
-              onclick: function (e) { e.stopPropagation(); placing = null; picking = null; clip = null; sel = sel === x.id ? null : x.id; render(); },
+              onclick: function (e) { e.stopPropagation(); if (canEdit && clip) { pasteAt(x.d, x.slot); return; } if (canEdit && placing) { addSession(placing, x.d, x.slot); return; } picking = null; sel = sel === x.id ? null : x.id; render(); },
               ondragstart: function (e) { e.dataTransfer.setData("text/plain", x.id); e.dataTransfer.effectAllowed = "move"; } },
               h("span", { class: "l" }, (x.kind ? KIND[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")), h("span", { class: "w" }, sub));
             cell.appendChild(chip);
@@ -534,7 +573,12 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
           grid.appendChild(cell);
         });
       });
-      var n = mine.filter(function (x) { return teaching(x) && course(x).track !== "MA" && isoWeek(x.d) === w; }).length;
+      var seen = {};
+      var n = mine.filter(function (x) {
+        if (!teaching(x) || course(x).track === "MA" || isoWeek(x.d) !== w) return false;
+        var key = course(x).elective ? x.d + x.slot + course(x).elective : x.id;
+        if (seen[key]) return false; seen[key] = true; return true;
+      }).length;
       var ne = mine.filter(function (x) { return real(x) && x.kind && course(x).track !== "MA" && isoWeek(x.d) === w; }).length;
       grid.appendChild(h("div", { class: "load" }, h("span", { class: n ? (n >= 4 ? "hi" : "") : "zero", style: "--n:" + Math.min(n, 6) }, n ? String(n) : "–")));
       grid.appendChild(h("div", { class: "load exams", title: ne ? ne + (ne > 1 ? " exams or re-exams" : " exam or re-exam") + " in week " + w : null },
