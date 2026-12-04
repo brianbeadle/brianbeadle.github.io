@@ -96,6 +96,12 @@ h1{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;mar
 .chip.exam.online{border:2px dashed rgba(255,255,255,.85);outline:1.5px solid var(--c)}
 .chip.reexam{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(--surface)) 0 6px,color-mix(in srgb,var(--c) 30%,var(--surface)) 6px 12px);border:2px solid var(--c)}
 .chip.reexam.online{border-style:dashed}
+.chip.assign{background:color-mix(in srgb,var(--c) 9%,var(--surface));border:0;border-left:4px solid var(--c);border-radius:4px}
+.chip.assign .l{font-style:italic}
+.cell.two.stack{flex-direction:column}
+.cell.two.stack .chip{flex:1 1 auto;min-width:0}
+.cell.stack .chip.assign{flex:0 0 auto;padding:2px 4px}
+.cell.two.stack .chip.assign .w{display:none}
 .chip.sel{box-shadow:0 0 0 2px var(--fg)}
 .chip.bad::after{content:"!";position:absolute;top:2px;right:3px;width:14px;height:14px;border-radius:50%;background:var(--warn);color:var(--surface);font-size:10px;font-weight:700;line-height:14px;text-align:center}
 .chip{position:relative}
@@ -194,7 +200,9 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   var sel = null, placing = null, picking = null, clip = null, pickMode = "person", pickKind = "teach", pickForm = "";
   var FORMS = { essay: "Written: essay", synopsis: "Written: synopsis", oral: "Oral", onsite: "Written: on-site exam" };
   var FORM_SHORT = { essay: "Essay", synopsis: "Synopsis", oral: "Oral", onsite: "On-site written" };
-  var KIND = { exam: "Exam", reexam: "Re-exam" };
+  var KIND = { exam: "Exam", reexam: "Re-exam", assign: "Assignment due" };
+  var KIND_TAG = { exam: "Exam", reexam: "Re-exam", assign: "Due" };
+  function isExam(k) { return k === "exam" || k === "reexam"; }
   var editKey = ""; try { var km = location.hash.match(/edit=([^&]+)/); if (km) editKey = decodeURIComponent(km[1]); } catch (e) {}
   var canEdit = !!editKey, readOnlyReason = "", saving = false, statusMsg = "", conflict = null;
   var serverVersion = 0, serverSavedAt = null, loaded = false, offline = false, notStored = false, versions = null;
@@ -249,7 +257,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     list.forEach(function (s) {
       var c = course(s), r = c.rules || {}, wk = isoWeek(s.d), dow = utc(s.d).getUTCDay(), when = fmt(s.d) + " " + SLOTNAME[s.slot];
       if (state.holidays[s.d]) add(c.cohort, (s.kind ? KIND[s.kind] + " for " : "") + c.name + " falls on " + state.holidays[s.d] + " (" + fmt(s.d) + ")", "The university is closed.", [s.id]);
-      if (s.kind && !s.form) add(c.cohort, KIND[s.kind] + " for " + c.name + " on " + fmt(s.d) + " has no exam form", "Choose essay, synopsis, oral or on-site written.", [s.id]);
+      if (isExam(s.kind) && !s.form) add(c.cohort, KIND[s.kind] + " for " + c.name + " on " + fmt(s.d) + " has no exam form", "Choose essay, synopsis, oral or on-site written.", [s.id]);
       if (s.kind) return; // lecturer teaching rules apply to teaching sessions only
       if (r.weekdays && r.weekdays.indexOf(dow) < 0) add(c.cohort, c.name + " on " + when + " is on the wrong weekday", r.why, [s.id]);
       if (r.slots && r.slots.indexOf(s.slot) < 0) add(c.cohort, c.name + " on " + when + " should be in the " + r.slots.map(function (x) { return SLOTNAME[x]; }).join(" or "), r.why, [s.id]);
@@ -285,7 +293,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     });
     // same cohort, same slot
     var slots = {};
-    list.forEach(function (s) { var key = course(s).cohort + "|" + s.d + "|" + s.slot; (slots[key] = slots[key] || []).push(s); });
+    list.forEach(function (s) { if (s.kind === "assign") return; var key = course(s).cohort + "|" + s.d + "|" + s.slot; (slots[key] = slots[key] || []).push(s); });
     Object.keys(slots).forEach(function (key) {
       var g = slots[key]; if (g.length < 2) return;
       var tracks = g.map(function (s) { return course(s).track; });
@@ -299,7 +307,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     });
     // lecturer double-booked (across semesters)
     var lec = {};
-    list.forEach(function (s) { names(s).forEach(function (n) { var key = n + "|" + s.d + "|" + s.slot; (lec[key] = lec[key] || []).push(s); }); });
+    list.forEach(function (s) { if (s.kind === "assign") return; names(s).forEach(function (n) { var key = n + "|" + s.d + "|" + s.slot; (lec[key] = lec[key] || []).push(s); }); });
     Object.keys(lec).forEach(function (key) {
       var g = lec[key]; if (g.length < 2) return;
       var n = key.split("|")[0];
@@ -319,7 +327,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     commit(function () { s.d = d; s.slot = slot; });
   }
   function addSession(k, d, slot) {
-    commit(function () { var s = { id: nextId(), c: k, d: d, slot: slot, mode: pickMode }; if (pickKind !== "teach") { s.kind = pickKind; if (pickForm) s.form = pickForm; } state.sessions.push(s); if (!placing) sel = s.id; });
+    commit(function () { var s = { id: nextId(), c: k, d: d, slot: slot, mode: pickMode }; if (pickKind !== "teach") { s.kind = pickKind; if (pickForm && isExam(pickKind)) s.form = pickForm; } state.sessions.push(s); if (!placing) sel = s.id; });
   }
   var COPY_FIELDS = ["kind", "form", "label", "who", "time"];
   function copyOf(src, d, slot) {
@@ -483,7 +491,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     var s = sel && byId(sel);
     function kindToggle() {
       function b(v, lab) { return h("button", { "aria-pressed": pickKind === v ? "true" : "false", onclick: function () { pickKind = v; render(); } }, lab); }
-      return h("div", { class: "seg", role: "group", "aria-label": "New session type" }, b("teach", "Teaching"), b("exam", "Exam"), b("reexam", "Re-exam"));
+      return h("div", { class: "seg", role: "group", "aria-label": "New session type" }, b("teach", "Teaching"), b("exam", "Exam"), b("reexam", "Re-exam"), b("assign", "Assignment due"));
     }
     function formSelect(value, onpick, id) {
       var sel_ = h("select", { id: id, class: "formsel", "aria-label": "Exam form", onchange: function (e) { onpick(e.target.value); } },
@@ -503,16 +511,16 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
           ". Click each slot where you want a copy.", h("div", { class: "sub" }, "Undo removes the last copy. Press Done or Esc when finished.")),
         h("button", { class: "btn primary", onclick: function () { clip = null; render(); } }, "Done")));
     } else if (picking && canEdit) {
-      var pk = h("div", { class: "picker" }, kindToggle(), pickKind !== "teach" ? formSelect(pickForm, function (v) { pickForm = v; render(); }, "f-newform") : null, modeToggle());
+      var pk = h("div", { class: "picker" }, kindToggle(), isExam(pickKind) ? formSelect(pickForm, function (v) { pickForm = v; render(); }, "f-newform") : null, modeToggle());
       Object.keys(state.courses).forEach(function (k) {
         var c = state.courses[k]; if (c.cohort !== t.cohort) return;
         pk.appendChild(h("button", { class: "btn pick" + (pickMode === "online" ? " online" : ""), style: "--c:" + c.color, onclick: function () { var p = picking; picking = null; addSession(k, p.d, p.slot); } },
-          h("span", { class: "sw", style: "--c:" + c.color }), (pickKind !== "teach" ? KIND[pickKind] + (pickForm ? " (" + FORM_SHORT[pickForm].toLowerCase() + ")" : "") + ": " : "") + c.name + (pickMode === "online" ? " (online)" : "")));
+          h("span", { class: "sw", style: "--c:" + c.color }), (pickKind !== "teach" ? KIND[pickKind] + (pickForm && isExam(pickKind) ? " (" + FORM_SHORT[pickForm].toLowerCase() + ")" : "") + ": " : "") + c.name + (pickMode === "online" ? " (online)" : "")));
       });
       app.appendChild(h("div", { class: "banner tool" }, h("div", { class: "grow" }, "Add a session on ", h("b", null, fmt(picking.d) + ", " + SLOTNAME[picking.slot]), ":", pk),
         h("button", { class: "btn", onclick: function () { picking = null; render(); } }, "Cancel")));
     } else if (placing) {
-      app.appendChild(h("div", { class: "banner tool" }, h("div", { class: "grow" }, "Click a slot to add a ", h("b", null, state.courses[placing].name), " session. Keep clicking to add more."), kindToggle(), pickKind !== "teach" ? formSelect(pickForm, function (v) { pickForm = v; render(); }, "f-newform") : null, modeToggle(),
+      app.appendChild(h("div", { class: "banner tool" }, h("div", { class: "grow" }, "Click a slot to add a ", h("b", null, state.courses[placing].name), " session. Keep clicking to add more."), kindToggle(), isExam(pickKind) ? formSelect(pickForm, function (v) { pickForm = v; render(); }, "f-newform") : null, modeToggle(),
         h("button", { class: "btn", onclick: function () { placing = null; render(); } }, "Done")));
     } else if (s) {
       var c = course(s);
@@ -524,8 +532,9 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         canEdit && !s.reserve ? h("div", { class: "seg", role: "group", "aria-label": "Type" },
           h("button", { "aria-pressed": !s.kind ? "true" : "false", onclick: function () { if (s.kind) commit(function () { delete s.kind; delete s.form; }); } }, "Teaching"),
           h("button", { "aria-pressed": s.kind === "exam" ? "true" : "false", onclick: function () { if (s.kind !== "exam") commit(function () { s.kind = "exam"; }); } }, "Exam"),
-          h("button", { "aria-pressed": s.kind === "reexam" ? "true" : "false", onclick: function () { if (s.kind !== "reexam") commit(function () { s.kind = "reexam"; }); } }, "Re-exam")) : null,
-        canEdit && s.kind ? h("label", { for: "f-form" }, "Exam form", formSelect(s.form || "", function (v) { commit(function () { if (v) s.form = v; else delete s.form; }); }, "f-form")) : null,
+          h("button", { "aria-pressed": s.kind === "reexam" ? "true" : "false", onclick: function () { if (s.kind !== "reexam") commit(function () { s.kind = "reexam"; }); } }, "Re-exam"),
+          h("button", { "aria-pressed": s.kind === "assign" ? "true" : "false", onclick: function () { if (s.kind !== "assign") commit(function () { s.kind = "assign"; delete s.form; }); } }, "Assignment due")) : null,
+        canEdit && isExam(s.kind) ? h("label", { for: "f-form" }, "Exam form", formSelect(s.form || "", function (v) { commit(function () { if (v) s.form = v; else delete s.form; }); }, "f-form")) : null,
         canEdit ? h("div", { class: "seg", role: "group", "aria-label": "Mode" },
           h("button", { "aria-pressed": s.mode === "person" ? "true" : "false", onclick: function () { if (s.mode !== "person") commit(function () { s.mode = "person"; }); } }, "In person"),
           h("button", { "aria-pressed": s.mode === "online" ? "true" : "false", onclick: function () { if (s.mode !== "online") commit(function () { s.mode = "online"; }); } }, "Online")) : null,
@@ -563,7 +572,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         if (state.holidays[d]) { grid.appendChild(h("div", { class: "cell hol", title: state.holidays[d] }, h("em", null, state.holidays[d]))); return; }
         ["AM", "PM"].forEach(function (slot) {
           var here = mine.filter(function (x) { return x.d === d && x.slot === slot; });
-          var cell = h("div", { class: "cell" + (slot === "AM" ? " am" : "") + (here.length > 1 ? " two" : "") + ((sel || placing || clip) && canEdit ? " target" : "") + (picking && picking.d === d && picking.slot === slot ? " picked" : ""), "data-d": d, "data-slot": slot,
+          var cell = h("div", { class: "cell" + (slot === "AM" ? " am" : "") + (here.length > 1 ? " two" : "") + (here.some(function (q) { return q.kind === "assign"; }) ? " stack" : "") + ((sel || placing || clip) && canEdit ? " target" : "") + (picking && picking.d === d && picking.slot === slot ? " picked" : ""), "data-d": d, "data-slot": slot,
             "aria-label": dn + " " + fmt(d) + " " + SLOTNAME[slot] });
           cell.addEventListener("click", function (e) {
             if (!canEdit || e.target.closest(".chip")) return;
@@ -575,12 +584,12 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
           here.forEach(function (x) {
             var c = course(x); var wtxt = who(x);
             var lvl = c.track === "BA" || c.track === "MA" ? c.track + " · " : "";
-            var sub = x.reserve ? c.lect + " · reserve" : (x.kind ? (FORM_SHORT[x.form] || "form not set") + " · " : "") + lvl + (wtxt ? wtxt.replace(/\s*\/\s*/g, ", ") : "lecturer TBC") + (x.mode === "online" ? " · online" : "");
+            var sub = x.reserve ? c.lect + " · reserve" : (isExam(x.kind) ? (FORM_SHORT[x.form] || "form not set") + " · " : "") + lvl + (wtxt ? wtxt.replace(/\s*\/\s*/g, ", ") : "lecturer TBC") + (x.mode === "online" ? " · online" : "");
             var chip = h("button", { class: "chip" + (x.mode === "online" ? " online" : "") + (x.reserve ? " reserve" : "") + (x.kind ? " " + x.kind : "") + (x.id === sel ? " sel" : "") + (bad[x.id] ? " bad" : ""),
               style: "--c:" + c.color, draggable: canEdit ? "true" : null, title: c.name + " · " + (wtxt || "lecturer TBC") + (x.time ? " · " + x.time : ""),
               onclick: function (e) { e.stopPropagation(); if (canEdit && clip) { pasteAt(x.d, x.slot); return; } if (canEdit && placing) { addSession(placing, x.d, x.slot); return; } picking = null; sel = sel === x.id ? null : x.id; render(); },
               ondragstart: function (e) { e.dataTransfer.setData("text/plain", x.id); e.dataTransfer.effectAllowed = "move"; } },
-              h("span", { class: "l" }, (x.kind ? KIND[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")), h("span", { class: "w" }, sub));
+              h("span", { class: "l" }, (x.kind ? KIND_TAG[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")), h("span", { class: "w" }, sub));
             cell.appendChild(chip);
           });
           grid.appendChild(cell);
@@ -592,13 +601,13 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         var key = course(x).elective ? x.d + x.slot + course(x).elective : x.id;
         if (seen[key]) return false; seen[key] = true; return true;
       }).length;
-      var ne = mine.filter(function (x) { return real(x) && x.kind && course(x).track !== "MA" && isoWeek(x.d) === w; }).length;
+      var ne = mine.filter(function (x) { return real(x) && isExam(x.kind) && course(x).track !== "MA" && isoWeek(x.d) === w; }).length;
       grid.appendChild(h("div", { class: "load" }, h("span", { class: n ? (n >= 4 ? "hi" : "") : "zero", style: "--n:" + Math.min(n, 6) }, n ? String(n) : "–")));
       grid.appendChild(h("div", { class: "load exams", title: ne ? ne + (ne > 1 ? " exams or re-exams" : " exam or re-exam") + " in week " + w : null },
         h("span", { class: ne ? (ne >= 3 ? "hi" : "") : "zero", style: "--n:" + Math.min(ne, 4) }, ne ? String(ne) : "–")));
     });
     if (!canEdit && !readOnlyReason) app.appendChild(h("div", { class: "hint" }, "You're viewing the timetable. To make changes, open it with the edit link."));
-    if (canEdit && !sel && !placing && !picking && !clip) app.appendChild(h("div", { class: "hint" }, "Click an empty slot to add a teaching session, exam or re-exam. Click a session to edit, move, copy, repeat weekly or delete it, or drag it to another slot."));
+    if (canEdit && !sel && !placing && !picking && !clip) app.appendChild(h("div", { class: "hint" }, "Click an empty slot to add a teaching session, exam, re-exam or assignment deadline. Click a session to edit, move, copy, repeat weekly or delete it, or drag it to another slot."));
     var scroller = h("div", { class: "scroller" + (canEdit ? " editable" : "") }, grid);
     app.appendChild(scroller); scroller.scrollLeft = sx; if (window.scrollY !== sy) window.scrollTo(0, sy);
     app.appendChild(h("div", { class: "key" },
@@ -607,6 +616,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       h("span", null, h("i", { style: "background:repeating-linear-gradient(45deg,var(--cell) 0 4px,var(--hatch) 4px 5px)" }), "Holiday (closed)"),
       h("span", null, h("i", { style: "background:var(--muted)" }), "Exam"),
       h("span", null, h("i", { style: "border:2px solid var(--muted);background:repeating-linear-gradient(135deg,var(--cell) 0 3px,var(--surface) 3px 6px)" }), "Re-exam"),
+      h("span", null, h("i", { style: "border-left:4px solid var(--muted);background:color-mix(in srgb,var(--muted) 10%,var(--surface))" }), "Assignment due"),
       h("span", null, h("i", { style: "border:1.5px dotted var(--faint)" }), "Reserve slot"),
       h("span", null, h("i", { style: "background:var(--warn);border-radius:50%;width:12px" }), "Breaks a rule (see Checks)")));
     // panels
@@ -615,7 +625,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       var c = state.courses[k]; if (c.cohort !== t.cohort) return;
       var n = state.sessions.filter(function (x) { return x.c === k && teaching(x); }).length;
       function dates(kind) { return state.sessions.filter(function (x) { return x.c === k && x.kind === kind; }).sort(function (a, b) { return ord(a) < ord(b) ? -1 : 1; }).map(function (x) { return fmt(x.d) + (x.form ? " (" + FORM_SHORT[x.form].toLowerCase() + ")" : ""); }).join(", "); }
-      var exl = "Exam: " + (dates("exam") || "not set") + " · Re-exam: " + (dates("reexam") || "not set");
+      var exl = "Exam: " + (dates("exam") || "not set") + " · Re-exam: " + (dates("reexam") || "not set") + (dates("assign") ? " · Assignments due: " + dates("assign") : "");
       cp.appendChild(h("div", { class: "course" }, h("span", { class: "sw", style: "--c:" + c.color }),
         h("div", { style: "min-width:0" }, h("div", { class: "n" }, c.name), h("div", { class: "m" }, c.da + (c.ects ? " · " + c.ects + " ECTS" : "") + " · ",
           canEdit ? h("input", { class: "lect", id: "lect-" + k, value: c.lect, placeholder: "Add lecturer", "aria-label": "Lecturer for " + c.name,
