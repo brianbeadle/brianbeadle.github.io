@@ -169,6 +169,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     tabLevels: { s2: "BA", s4: "BA", s4s: "BA", s6: "BA", m2: "MA" },
     tabs: [{ id: "m2", name: "Semester 2", sub: "Arctic Social Sciences", cohort: "M2", level: "MA", after: "s6" }],
     courses: {
+      BAVT: { cohort: "2", short: "Applied Phil. of Science", name: "Applied Philosophy of Science", da: "Anvendt videnskabsteori", lect: "", target: 7, ects: "5", color: "#6B5B95", track: "all", rules: {} },
       AVTM: { cohort: "6", short: "Phil. of Science & Methods", name: "Applied Philosophy of Science and Methods", da: "Anvendt videnskabsteori og metode", lect: "Julia", target: 7, ects: "5", color: "#B5652B", track: "BA", rules: {} },
       MAVT: { cohort: "M2", short: "Applied Phil. of Science", name: "Applied Philosophy of Science", da: "Anvendt videnskabsteori", lect: "", target: 7, ects: "5", color: "#5A6FA8", track: "all", rules: {} },
       MIPO: { cohort: "M2", short: "Int. Political Economy", name: "International Political Economy", da: "International politisk økonomi", lect: "", target: 7, ects: "5", color: "#2E8C83", track: "all", rules: {} },
@@ -176,6 +177,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       MV2C: { cohort: "M2", short: "Elective 2C", name: "Elective 2C: Foreign and Security Policy in the Arctic", da: "Valgfag 2C: Udenrigs- og sikkerhedspolitik i Arktis", lect: "", target: 12, ects: "10", color: "#A0522D", track: "all", elective: "VF2", rules: {} },
       MV2D: { cohort: "M2", short: "Elective 2D", name: "Elective 2D: Local Communities and Settlements", da: "Valgfag 2D: Lokalsamfund, community og bygd", lect: "", target: 12, ects: "10", color: "#9B4F8C", track: "all", elective: "VF2", rules: {} }
     },
+    alsoOn: { SEMS: ["M2"], SEMB: ["M2"], SEMM: ["M2"] },
     notes: ["Master's: in spring 2027 the Arctic Social Sciences intake (autumn 2026) is in semester 2, and the Business Economics intake (autumn 2025) is in semester 4 (thesis), whose teaching is the master's seminar on the BA Semester 6 tab. Electives 2C and 2D are alternatives, so they may run at the same time."]
   };
   function ensureStructure(st) {
@@ -188,6 +190,10 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       st.tabs.splice(i >= 0 ? i + 1 : st.tabs.length, 0, copy); changed = true;
     });
     Object.keys(REQUIRED.courses).forEach(function (k) { if (!st.courses[k]) { st.courses[k] = clone(REQUIRED.courses[k]); changed = true; } });
+    Object.keys(REQUIRED.alsoOn).forEach(function (k) {
+      var c = st.courses[k]; if (!c) return;
+      REQUIRED.alsoOn[k].forEach(function (co) { c.alsoOn = c.alsoOn || []; if (c.alsoOn.indexOf(co) < 0) { c.alsoOn.push(co); changed = true; } });
+    });
     st.notes = st.notes || [];
     REQUIRED.notes.forEach(function (n) { if (st.notes.indexOf(n) < 0) { st.notes.push(n); changed = true; } });
     return changed;
@@ -238,6 +244,10 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   }
   function tabOf(cohort) { var t = state.tabs.filter(function (t) { return t.cohort === cohort; })[0]; return t ? t.id : null; }
   function real(s) { return !s.reserve; }
+  function cohortsOf(c) { return [c.cohort].concat(c.alsoOn || []); }
+  function onTab(c, cohort) { return cohortsOf(c).indexOf(cohort) >= 0; }
+  function levelOf(cohort) { var tb = state.tabs.filter(function (x) { return x.cohort === cohort; })[0]; return tb ? tb.level : ""; }
+  function otherLevel(c, cohort) { var lv = levelOf(cohort); return (lv === "MA" && c.track === "BA") || (lv === "BA" && c.track === "MA"); }
   function teaching(s) { return !s.reserve && !s.kind; }
   function ord(s) { return s.d + (s.slot === "PM" ? "1" : "0"); }
   function byId(id) { return state.sessions.filter(function (s) { return s.id === id; })[0]; }
@@ -293,7 +303,10 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     });
     // same cohort, same slot
     var slots = {};
-    list.forEach(function (s) { if (s.kind === "assign") return; var key = course(s).cohort + "|" + s.d + "|" + s.slot; (slots[key] = slots[key] || []).push(s); });
+    list.forEach(function (s) {
+      if (s.kind === "assign") return;
+      cohortsOf(course(s)).forEach(function (co) { if (otherLevel(course(s), co)) return; var key = co + "|" + s.d + "|" + s.slot; (slots[key] = slots[key] || []).push(s); });
+    });
     Object.keys(slots).forEach(function (key) {
       var g = slots[key]; if (g.length < 2) return;
       var tracks = g.map(function (s) { return course(s).track; });
@@ -301,8 +314,9 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         (g.every(function (s) { return course(s).elective && course(s).elective === course(g[0]).elective; }) &&
          g.map(function (s) { return s.c; }).filter(function (c, i, a) { return a.indexOf(c) === i; }).length === g.length);
       if (!parallelOk) {
-        var t = state.tabs.filter(function (t) { return t.cohort === course(g[0]).cohort; })[0];
-        add(course(g[0]).cohort, (t ? (t.level ? t.level + " " : "") + t.name + " students" : "Students") + " have " + g.length + " sessions at once: " + fmt(g[0].d) + " " + SLOTNAME[g[0].slot], "Students can only be in one place.", g.map(function (s) { return s.id; }));
+        var kco = key.split("|")[0];
+        var t = state.tabs.filter(function (t) { return t.cohort === kco; })[0];
+        add(kco, (t ? (t.level ? t.level + " " : "") + t.name + " students" : "Students") + " have " + g.length + " sessions at once: " + fmt(g[0].d) + " " + SLOTNAME[g[0].slot], "Students can only be in one place.", g.map(function (s) { return s.id; }));
       }
     });
     // lecturer double-booked (across semesters)
@@ -513,7 +527,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     } else if (picking && canEdit) {
       var pk = h("div", { class: "picker" }, kindToggle(), isExam(pickKind) ? formSelect(pickForm, function (v) { pickForm = v; render(); }, "f-newform") : null, modeToggle());
       Object.keys(state.courses).forEach(function (k) {
-        var c = state.courses[k]; if (c.cohort !== t.cohort) return;
+        var c = state.courses[k]; if (!onTab(c, t.cohort)) return;
         pk.appendChild(h("button", { class: "btn pick" + (pickMode === "online" ? " online" : ""), style: "--c:" + c.color, onclick: function () { var p = picking; picking = null; addSession(k, p.d, p.slot); } },
           h("span", { class: "sw", style: "--c:" + c.color }), (pickKind !== "teach" ? KIND[pickKind] + (pickForm && isExam(pickKind) ? " (" + FORM_SHORT[pickForm].toLowerCase() + ")" : "") + ": " : "") + c.name + (pickMode === "online" ? " (online)" : "")));
       });
@@ -562,7 +576,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     DAYS.forEach(function () { ["AM", "PM"].forEach(function (slot) {
       grid.appendChild(h("div", { class: "slot" + (slot === "AM" ? " am" : "") }, slot === "AM" ? "Morning" : "Afternoon", h("small", null, state.slotTimes[slot])));
     }); });
-    var mine = state.sessions.filter(function (x) { return course(x).cohort === t.cohort; });
+    var mine = state.sessions.filter(function (x) { return onTab(course(x), t.cohort); });
     ws.forEach(function (w) {
       var m = weekMonday(state.year, w), f = addDays(m, 4);
       var range = m.getUTCMonth() === f.getUTCMonth() ? m.getUTCDate() + "–" + f.getUTCDate() + " " + MON[m.getUTCMonth()] : m.getUTCDate() + " " + MON[m.getUTCMonth()] + " – " + f.getUTCDate() + " " + MON[f.getUTCMonth()];
@@ -597,11 +611,11 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       });
       var seen = {};
       var n = mine.filter(function (x) {
-        if (!teaching(x) || course(x).track === "MA" || isoWeek(x.d) !== w) return false;
+        if (!teaching(x) || otherLevel(course(x), t.cohort) || isoWeek(x.d) !== w) return false;
         var key = course(x).elective ? x.d + x.slot + course(x).elective : x.id;
         if (seen[key]) return false; seen[key] = true; return true;
       }).length;
-      var ne = mine.filter(function (x) { return real(x) && isExam(x.kind) && course(x).track !== "MA" && isoWeek(x.d) === w; }).length;
+      var ne = mine.filter(function (x) { return real(x) && isExam(x.kind) && !otherLevel(course(x), t.cohort) && isoWeek(x.d) === w; }).length;
       grid.appendChild(h("div", { class: "load" }, h("span", { class: n ? (n >= 4 ? "hi" : "") : "zero", style: "--n:" + Math.min(n, 6) }, n ? String(n) : "–")));
       grid.appendChild(h("div", { class: "load exams", title: ne ? ne + (ne > 1 ? " exams or re-exams" : " exam or re-exam") + " in week " + w : null },
         h("span", { class: ne ? (ne >= 3 ? "hi" : "") : "zero", style: "--n:" + Math.min(ne, 4) }, ne ? String(ne) : "–")));
@@ -622,7 +636,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     // panels
     var cp = h("div", { class: "panel" }, h("h2", null, "Courses"));
     Object.keys(state.courses).forEach(function (k) {
-      var c = state.courses[k]; if (c.cohort !== t.cohort) return;
+      var c = state.courses[k]; if (!onTab(c, t.cohort)) return;
       var n = state.sessions.filter(function (x) { return x.c === k && teaching(x); }).length;
       function dates(kind) { return state.sessions.filter(function (x) { return x.c === k && x.kind === kind; }).sort(function (a, b) { return ord(a) < ord(b) ? -1 : 1; }).map(function (x) { return fmt(x.d) + (x.form ? " (" + FORM_SHORT[x.form].toLowerCase() + ")" : ""); }).join(", "); }
       var exl = "Exam: " + (dates("exam") || "not set") + " · Re-exam: " + (dates("reexam") || "not set") + (dates("assign") ? " · Assignments due: " + dates("assign") : "");
