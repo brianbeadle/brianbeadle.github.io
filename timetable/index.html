@@ -281,12 +281,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       var c = state.courses[k], r = c.rules || {}; var ss = teach.filter(function (s) { return s.c === k; });
       if (!ss.length) return;
       var per = {}; ss.forEach(function (s) { var w = isoWeek(s.d); (per[w] = per[w] || []).push(s.id); });
-      if (r.maxPerWeek) Object.keys(per).forEach(function (w) { if (per[w].length > r.maxPerWeek) add(c.cohort, c.name + " has " + per[w].length + " sessions in week " + w + " (max " + r.maxPerWeek + ")", r.why, per[w]); });
-      if (r.continuous) {
-        var ws = Object.keys(per).map(Number).sort(function (a, b) { return a - b; }); var gaps = [];
-        for (var w = ws[0]; w <= ws[ws.length - 1]; w++) if (!per[w]) gaps.push(w);
-        if (gaps.length) add(c.cohort, c.name + " has a break in week" + (gaps.length > 1 ? "s " : " ") + gaps.join(", "), r.why, []);
-      }
+      // per-week maximum and "no breaks" warnings removed at the user's request
     });
     // exams after teaching, re-exams after exams
     Object.keys(state.courses).forEach(function (k) {
