@@ -114,6 +114,12 @@ h1{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;mar
 .exams span{background:color-mix(in srgb,var(--accent) calc(16% + var(--n) * 18%),var(--surface))}
 .exams span.hi{color:var(--accent-fg)}
 .course .m.ex{font-size:11.5px}
+.course .m.fields{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 0 1px -5px}
+.course select.langsel{font:inherit;font-size:12px;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:5px;padding:1px 4px}
+.chip .da{font-size:10px;line-height:1.15;color:inherit;opacity:.8;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.chip.exam .da{color:#fff}
+.cell.two:not(.stack) .chip .da,.chip.assign .da{display:none}
+.chip .w.lang{font-size:10px;font-style:italic;opacity:.85}
 .course input.lect{font:inherit;font-size:12px;color:var(--fg);background:transparent;border:1px solid transparent;border-radius:5px;padding:1px 5px;width:180px;max-width:100%}
 .course input.lect:hover,.course input.lect:focus{border-color:var(--line);background:var(--bg)}
 .course input.lect::placeholder{color:var(--warn)}
@@ -206,6 +212,8 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   var sel = null, placing = null, picking = null, clip = null, pickMode = "person", pickKind = "teach", pickForm = "";
   var FORMS = { essay: "Written: essay", synopsis: "Written: synopsis", oral: "Oral", onsite: "Written: on-site exam" };
   var FORM_SHORT = { essay: "Essay", synopsis: "Synopsis", oral: "Oral", onsite: "On-site written" };
+  function daName(c) { return c.daShort || String(c.da).replace(/^Projekt:\s*/, "").replace(/^"(.*)"$/, "$1"); }
+  var LANGS = ["Danish", "English", "Greenlandic", "Danish/English"];
   var KIND = { exam: "Exam", reexam: "Re-exam", assign: "Assignment due" };
   var KIND_TAG = { exam: "Exam", reexam: "Re-exam", assign: "Due" };
   function isExam(k) { return k === "exam" || k === "reexam"; }
@@ -598,7 +606,9 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
               style: "--c:" + c.color, draggable: canEdit ? "true" : null, title: c.name + " · " + (wtxt || "lecturer TBC") + (x.time ? " · " + x.time : ""),
               onclick: function (e) { e.stopPropagation(); if (canEdit && clip) { pasteAt(x.d, x.slot); return; } if (canEdit && placing) { addSession(placing, x.d, x.slot); return; } picking = null; sel = sel === x.id ? null : x.id; render(); },
               ondragstart: function (e) { e.dataTransfer.setData("text/plain", x.id); e.dataTransfer.effectAllowed = "move"; } },
-              h("span", { class: "l" }, (x.kind ? KIND_TAG[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")), h("span", { class: "w" }, sub));
+              h("span", { class: "l" }, (x.kind ? KIND_TAG[x.kind] + " · " : "") + (x.label || c.short).replace(/\n/g, " ")),
+              c.da ? h("span", { class: "da", lang: "da" }, daName(c)) : null, h("span", { class: "w" }, sub),
+              c.lang && !x.reserve ? h("span", { class: "w lang" }, c.lang) : null);
             cell.appendChild(chip);
           });
           grid.appendChild(cell);
@@ -636,9 +646,16 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       function dates(kind) { return state.sessions.filter(function (x) { return x.c === k && x.kind === kind; }).sort(function (a, b) { return ord(a) < ord(b) ? -1 : 1; }).map(function (x) { return fmt(x.d) + (x.form ? " (" + FORM_SHORT[x.form].toLowerCase() + ")" : ""); }).join(", "); }
       var exl = "Exam: " + (dates("exam") || "not set") + " · Re-exam: " + (dates("reexam") || "not set") + (dates("assign") ? " · Assignments due: " + dates("assign") : "");
       cp.appendChild(h("div", { class: "course" }, h("span", { class: "sw", style: "--c:" + c.color }),
-        h("div", { style: "min-width:0" }, h("div", { class: "n" }, c.name), h("div", { class: "m" }, c.da + (c.ects ? " · " + c.ects + " ECTS" : "") + " · ",
-          canEdit ? h("input", { class: "lect", id: "lect-" + k, value: c.lect, placeholder: "Add lecturer", "aria-label": "Lecturer for " + c.name,
-            onchange: function (e) { var v = e.target.value.trim(); if (v !== c.lect) commit(function () { c.lect = v; }); } }) : (c.lect || "lecturers to be added")), h("div", { class: "m ex" }, exl)),
+        h("div", { style: "min-width:0" }, h("div", { class: "n" }, c.name), h("div", { class: "m" }, c.da + (c.ects ? " · " + c.ects + " ECTS" : "")),
+          h("div", { class: "m fields" }, canEdit ? h("input", { class: "lect", id: "lect-" + k, value: c.lect, placeholder: "Add lecturer", "aria-label": "Lecturer for " + c.name,
+            onchange: function (e) { var v = e.target.value.trim(); if (v !== c.lect) commit(function () { c.lect = v; }); } }) : (c.lect || "lecturers to be added"),
+          canEdit ? (function () {
+            var ls = h("select", { class: "langsel", id: "lang-" + k, "aria-label": "Teaching language for " + c.name,
+              onchange: function (e) { var v = e.target.value; if (v !== (c.lang || "")) commit(function () { if (v) c.lang = v; else delete c.lang; }); } },
+              h("option", { value: "" }, "Language…"));
+            LANGS.forEach(function (l) { var o = h("option", { value: l }, l); if (l === c.lang) o.selected = true; ls.appendChild(o); });
+            return ls;
+          })() : (c.lang ? " · " + c.lang : "")), h("div", { class: "m ex" }, exl)),
         h("span", { class: "tally" + (n < c.target ? " off" : "") }, n + " / " + c.target),
         canEdit ? h("button", { class: "btn", onclick: function () { placing = k; sel = null; picking = null; render(); } }, "+ Add") : h("span")));
     });
