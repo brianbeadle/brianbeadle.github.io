@@ -172,8 +172,9 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   // Tabs and courses this version of the page expects. Missing ones are added to the
   // saved timetable (nothing existing is changed); an editor then presses Save to store them.
   var REQUIRED = {
-    tabLevels: { s2: "BA", s4: "BA", s4s: "BA", s6: "BA", m2: "MA" },
-    tabs: [{ id: "m2", name: "Semester 2", sub: "Arctic Social Sciences", cohort: "M2", level: "MA", after: "s6" }],
+    tabLevels: { s2: "BA", s4: "BA", s4s: "BA", s6: "BA", m2: "MA", m4: "MA" },
+    tabs: [{ id: "m2", name: "Semester 2", sub: "Arctic Social Sciences", cohort: "M2", level: "MA", after: "s6" },
+           { id: "m4", name: "Semester 4", sub: "Business Economics", cohort: "M4", level: "MA", after: "m2" }],
     courses: {
       BAVT: { cohort: "2", short: "Applied Phil. of Science", name: "Applied Philosophy of Science", da: "Anvendt videnskabsteori", lect: "", target: 7, ects: "5", color: "#6B5B95", track: "all", rules: {} },
       AVTM: { cohort: "6", short: "Phil. of Science & Methods", name: "Applied Philosophy of Science and Methods", da: "Anvendt videnskabsteori og metode", lect: "Julia", target: 7, ects: "5", color: "#B5652B", track: "BA", rules: {} },
@@ -183,8 +184,8 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       MV2C: { cohort: "M2", short: "Elective 2C", name: "Elective 2C: Foreign and Security Policy in the Arctic", da: "Valgfag 2C: Udenrigs- og sikkerhedspolitik i Arktis", lect: "", target: 12, ects: "10", color: "#A0522D", track: "all", elective: "VF2", rules: {} },
       MV2D: { cohort: "M2", short: "Elective 2D", name: "Elective 2D: Local Communities and Settlements", da: "Valgfag 2D: Lokalsamfund, community og bygd", lect: "", target: 12, ects: "10", color: "#9B4F8C", track: "all", elective: "VF2", rules: {} }
     },
-    alsoOn: { SEMS: ["M2"], SEMB: ["M2"], SEMM: ["M2"] },
-    notes: ["Master's: in spring 2027 the Arctic Social Sciences intake (autumn 2026) is in semester 2, and the Business Economics intake (autumn 2025) is in semester 4 (thesis), whose teaching is the master's seminar on the BA Semester 6 tab. Electives 2C and 2D are alternatives, so they may run at the same time."]
+    alsoOn: { SEMS: ["M4"], SEMB: ["M4"], SEMM: ["M4"] },
+    notes: ["Master's: in spring 2027 the Arctic Social Sciences intake (autumn 2026) is in semester 2, and the Business Economics intake (autumn 2025) is in semester 4 (thesis), whose teaching is the master's seminar, shown on both the MA Semester 4 and BA Semester 6 tabs. Electives 2C and 2D are alternatives, so they may run at the same time."]
   };
   function ensureStructure(st) {
     var changed = false;
@@ -198,9 +199,13 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     Object.keys(REQUIRED.courses).forEach(function (k) { if (!st.courses[k]) { st.courses[k] = clone(REQUIRED.courses[k]); changed = true; } });
     Object.keys(REQUIRED.alsoOn).forEach(function (k) {
       var c = st.courses[k]; if (!c) return;
-      REQUIRED.alsoOn[k].forEach(function (co) { c.alsoOn = c.alsoOn || []; if (c.alsoOn.indexOf(co) < 0) { c.alsoOn.push(co); changed = true; } });
+      var want = REQUIRED.alsoOn[k];   // the page decides which extra tabs these courses appear on
+      if (JSON.stringify(c.alsoOn || []) !== JSON.stringify(want)) { c.alsoOn = want.slice(); changed = true; }
     });
     st.notes = st.notes || [];
+    var before = st.notes.length;   // drop older versions of the page's own master's note
+    st.notes = st.notes.filter(function (n) { return !(n.indexOf("Master's: in spring 2027") === 0 && REQUIRED.notes.indexOf(n) < 0); });
+    if (st.notes.length !== before) changed = true;
     REQUIRED.notes.forEach(function (n) { if (st.notes.indexOf(n) < 0) { st.notes.push(n); changed = true; } });
     return changed;
   }
