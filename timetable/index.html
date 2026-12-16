@@ -145,6 +145,27 @@ h1{font-family:var(--display);font-weight:600;font-size:26px;line-height:1.1;mar
 .key{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:12px;color:var(--muted);align-items:center}
 .key i{display:inline-block;width:18px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px}
 details.notes summary{cursor:pointer;font-family:var(--display);font-weight:600;font-size:15px}
+.panel-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.panel-head h2{margin:0}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tab.addtab{color:var(--accent);font-weight:600;font-size:13px}
+.modal-back{position:fixed;inset:0;z-index:30;background:rgba(10,15,20,.45);display:flex;justify-content:center;align-items:flex-start;overflow:auto;padding:max(24px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 24px max(16px,env(safe-area-inset-left,0px))}
+.modal{background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:12px;width:100%;max-width:600px;padding:18px 20px;box-shadow:0 18px 50px -12px rgba(0,0,0,.45)}
+.modal h2{font-family:var(--display);font-size:18px;margin:0 0 12px}
+.form-grid{display:grid;grid-template-columns:130px minmax(0,1fr);gap:9px 14px;align-items:center}
+@media (max-width:520px){.form-grid{grid-template-columns:minmax(0,1fr)}}
+.form-grid .fl{font-size:13px;color:var(--muted)}
+.form-grid input:not([type=checkbox]),.form-grid select{font:inherit;font-size:13.5px;width:100%;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:7px;padding:6px 9px}
+.help{font-size:11.5px;color:var(--muted);margin-top:3px}
+.form-error{background:var(--warn-bg);color:var(--fg);border-radius:7px;padding:7px 10px;font-size:13px;margin-bottom:10px}
+.checks-row{display:flex;flex-direction:column;gap:4px}
+.cb{display:flex;align-items:center;gap:7px;font-size:13px}
+.swatches{display:flex;flex-wrap:wrap;gap:6px}
+.swatch{width:24px;height:24px;border-radius:6px;border:2px solid transparent;background:var(--c);cursor:pointer;padding:0}
+.swatch.on{border-color:var(--fg);box-shadow:0 0 0 2px var(--surface) inset}
+.modal-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+.modal-actions .grow{flex:1}
+.btn.danger-solid{background:var(--warn);border-color:var(--warn);color:#fff}
 .versions{list-style:none;padding:0!important;color:var(--fg)!important}
 .versions li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 0;border-top:1px solid var(--line)}
 details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:13px;max-width:75ch;display:flex;flex-direction:column;gap:5px}
@@ -169,8 +190,8 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var SLOTNAME = { AM: "morning", PM: "afternoon" };
 
-  // Tabs and courses this version of the page expects. Missing ones are added to the
-  // saved timetable (nothing existing is changed); an editor then presses Save to store them.
+  // Tabs and courses added by page updates. Each addition is applied to the saved timetable
+  // only once (recorded in state.applied), so editors can later rename, move or delete them.
   var REQUIRED = {
     tabLevels: { s2: "BA", s4: "BA", s4s: "BA", s6: "BA", m2: "MA", m4: "MA" },
     tabs: [{ id: "m2", name: "Semester 2", sub: "Arctic Social Sciences", cohort: "M2", level: "MA", after: "s6" },
@@ -189,24 +210,24 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
   };
   function ensureStructure(st) {
     var changed = false;
-    st.tabs.forEach(function (tb) { var lv = REQUIRED.tabLevels[tb.id]; if (lv && tb.level !== lv) { tb.level = lv; changed = true; } });
+    st.applied = st.applied || [];
+    function once(id, fn) { if (st.applied.indexOf(id) >= 0) return; fn(); st.applied.push(id); changed = true; }
+    once("levels-1", function () { st.tabs.forEach(function (tb) { var lv = REQUIRED.tabLevels[tb.id]; if (lv && !tb.level) tb.level = lv; }); });
     REQUIRED.tabs.forEach(function (nt) {
-      if (st.tabs.some(function (tb) { return tb.id === nt.id; })) return;
-      var copy = clone(nt); delete copy.after;
-      var i = st.tabs.map(function (tb) { return tb.id; }).indexOf(nt.after);
-      st.tabs.splice(i >= 0 ? i + 1 : st.tabs.length, 0, copy); changed = true;
+      once("tab:" + nt.id, function () {
+        if (st.tabs.some(function (tb) { return tb.id === nt.id; })) return;
+        var copy = clone(nt); delete copy.after;
+        var i = st.tabs.map(function (tb) { return tb.id; }).indexOf(nt.after);
+        st.tabs.splice(i >= 0 ? i + 1 : st.tabs.length, 0, copy);
+      });
     });
-    Object.keys(REQUIRED.courses).forEach(function (k) { if (!st.courses[k]) { st.courses[k] = clone(REQUIRED.courses[k]); changed = true; } });
-    Object.keys(REQUIRED.alsoOn).forEach(function (k) {
-      var c = st.courses[k]; if (!c) return;
-      var want = REQUIRED.alsoOn[k];   // the page decides which extra tabs these courses appear on
-      if (JSON.stringify(c.alsoOn || []) !== JSON.stringify(want)) { c.alsoOn = want.slice(); changed = true; }
+    Object.keys(REQUIRED.courses).forEach(function (k) { once("course:" + k, function () { if (!st.courses[k]) st.courses[k] = clone(REQUIRED.courses[k]); }); });
+    once("seminar-on-m4", function () {
+      Object.keys(REQUIRED.alsoOn).forEach(function (k) { if (st.courses[k]) st.courses[k].alsoOn = REQUIRED.alsoOn[k].slice(); });
     });
-    st.notes = st.notes || [];
-    var before = st.notes.length;   // drop older versions of the page's own master's note
-    st.notes = st.notes.filter(function (n) { return !(n.indexOf("Master's: in spring 2027") === 0 && REQUIRED.notes.indexOf(n) < 0); });
-    if (st.notes.length !== before) changed = true;
-    REQUIRED.notes.forEach(function (n) { if (st.notes.indexOf(n) < 0) { st.notes.push(n); changed = true; } });
+    once("notes-2", function () {
+      st.notes = (st.notes || []).filter(function (n) { return n.indexOf("Master's: in spring 2027") !== 0; }).concat(REQUIRED.notes);
+    });
     return changed;
   }
   var saved = JSON.parse(document.getElementById("state").textContent);
@@ -384,8 +405,143 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     statusMsg = "Added " + added + (added === 1 ? " copy" : " copies") + (skipped.length ? " (skipped " + skipped.join(" and ") + ")" : "");
     render();
   }
-  function snap() { return clone({ sessions: state.sessions, courses: state.courses }); }
-  function undo() { if (!undoStack.length) return; var u = undoStack.pop(); if (Array.isArray(u)) state.sessions = u; else { state.sessions = u.sessions; state.courses = u.courses; } dirty = undoStack.length > 0 || JSON.stringify([state.sessions, state.courses]) !== JSON.stringify([saved.sessions, saved.courses]); if (sel && !byId(sel)) sel = null; render(); }
+  // ---------------------------------------------------------------- tab and course editing
+  var editor = null;   // { type: "course"|"tab", key, draft, confirmDelete }
+  var PALETTE = ["#2F6DB5", "#1E9AA6", "#3E8E5E", "#6E8B2E", "#9A7B1C", "#D9822B", "#B5652B", "#C0392B", "#B5487E", "#8C5A9E", "#7B5EA7", "#4A5A8C", "#5A6FA8", "#2E8C83", "#8E5B3E", "#5D6976"];
+  function newKey(prefix) { return prefix + Date.now().toString(36) + Math.floor(Math.random() * 36).toString(36); }
+  function tabLabel(tb) { return (tb.level ? tb.level + " " : "") + tb.name + (tb.sub ? " · " + tb.sub : ""); }
+  function openCourseEditor(k) {
+    var c = k ? state.courses[k] : null;
+    var cur = state.tabs.filter(function (x) { return x.id === tab; })[0] || state.tabs[0];
+    editor = { type: "course", key: k, confirmDelete: false, draft: c ? clone(c) : {
+      cohort: cur.cohort, short: "", name: "", da: "", lect: "", target: 7, ects: "5", color: PALETTE[Object.keys(state.courses).length % PALETTE.length], track: "all", rules: {} } };
+    sel = null; placing = null; picking = null; clip = null; render();
+  }
+  function openTabEditor(id) {
+    var tb = id ? state.tabs.filter(function (x) { return x.id === id; })[0] : null;
+    editor = { type: "tab", key: id, confirmDelete: false, draft: tb ? clone(tb) : { name: "", sub: "", level: "BA" } };
+    sel = null; placing = null; picking = null; clip = null; render();
+  }
+  function saveCourse() {
+    var d = editor.draft; d.name = (d.name || "").trim();
+    if (!d.name) { editor.error = "Give the course an English name."; render(); return; }
+    d.target = Math.max(0, parseInt(d.target, 10) || 0);
+    if (!d.short || !d.short.trim()) d.short = d.name;
+    d.alsoOn = (d.alsoOn || []).filter(function (co) { return co !== d.cohort; });
+    if (!d.alsoOn.length) delete d.alsoOn;
+    if (!d.elective) delete d.elective;
+    if (!d.lang) delete d.lang;
+    var k = editor.key || newKey("C");
+    commit(function () { state.courses[k] = d; });
+    editor = null; statusMsg = ""; render();
+  }
+  function deleteCourse(k) {
+    commit(function () { delete state.courses[k]; state.sessions = state.sessions.filter(function (s) { return s.c !== k; }); });
+    editor = null; render();
+  }
+  function saveTab() {
+    var d = editor.draft; d.name = (d.name || "").trim(); d.sub = (d.sub || "").trim();
+    if (!d.name) { editor.error = "Give the tab a name, for example “Semester 4”."; render(); return; }
+    if (!d.level) delete d.level;
+    if (editor.key) {
+      commit(function () { var tb = state.tabs.filter(function (x) { return x.id === editor.key; })[0]; tb.name = d.name; tb.sub = d.sub; if (d.level) tb.level = d.level; else delete tb.level; });
+    } else {
+      var id = newKey("t"); d.id = id; d.cohort = id;
+      commit(function () { state.tabs.push(d); });
+      tab = id; store("tt-tab", tab);
+    }
+    editor = null; render();
+  }
+  function moveTab(id, dir) {
+    commit(function () {
+      var i = state.tabs.map(function (x) { return x.id; }).indexOf(id), j = i + dir;
+      if (i < 0 || j < 0 || j >= state.tabs.length) return;
+      var tmp = state.tabs[i]; state.tabs[i] = state.tabs[j]; state.tabs[j] = tmp;
+    });
+  }
+  function deleteTab(id) {
+    var tb = state.tabs.filter(function (x) { return x.id === id; })[0]; if (!tb) return;
+    commit(function () {
+      state.tabs = state.tabs.filter(function (x) { return x.id !== id; });
+      Object.keys(state.courses).forEach(function (k) { var c = state.courses[k]; if (c.alsoOn) { c.alsoOn = c.alsoOn.filter(function (co) { return co !== tb.cohort; }); if (!c.alsoOn.length) delete c.alsoOn; } });
+    });
+    tab = state.tabs[0].id; store("tt-tab", tab); editor = null; render();
+  }
+  function renderEditor() {
+    var d = editor.draft, body, title, actions;
+    function field(label, ctrl, help) { return [h("label", { class: "fl", for: ctrl.id }, label), h("div", null, ctrl, help ? h("div", { class: "help" }, help) : null)]; }
+    function text(id, key, ph) { return h("input", { id: id, value: d[key] == null ? "" : String(d[key]), placeholder: ph || "", oninput: function (e) { d[key] = e.target.value; } }); }
+    function select(id, key, opts, rerender) {
+      var s_ = h("select", { id: id, onchange: function (e) { d[key] = e.target.value; if (rerender) render(); } });
+      opts.forEach(function (o) { var op = h("option", { value: o[0] }, o[1]); if (String(d[key] == null ? "" : d[key]) === o[0]) op.selected = true; s_.appendChild(op); });
+      return s_;
+    }
+    if (editor.type === "course") {
+      title = editor.key ? "Edit course" : "New course";
+      var others = state.tabs.filter(function (tb) { return tb.cohort !== d.cohort; });
+      var also = h("div", { class: "checks-row" });
+      others.forEach(function (tb) {
+        var on = (d.alsoOn || []).indexOf(tb.cohort) >= 0;
+        also.appendChild(h("label", { class: "cb" }, h("input", { type: "checkbox", checked: on ? true : null, onchange: function (e) {
+          d.alsoOn = (d.alsoOn || []).filter(function (co) { return co !== tb.cohort; }); if (e.target.checked) d.alsoOn.push(tb.cohort); } }), tabLabel(tb)));
+      });
+      var sw = h("div", { class: "swatches", id: "f-color" });
+      PALETTE.forEach(function (col) { sw.appendChild(h("button", { type: "button", class: "swatch" + (d.color === col ? " on" : ""), style: "--c:" + col, "aria-label": "Colour " + col,
+        onclick: function () { d.color = col; render(); } })); });
+      var ectsIn = text("f-ects", "ects", "e.g. 5");
+      var targetIn = h("input", { id: "f-target", type: "number", min: "0", value: String(d.target), oninput: function (e) { d.target = e.target.value; } });
+      ectsIn.addEventListener("change", function () { if (!editor.key) { var e2 = parseFloat(d.ects); d.target = e2 >= 10 ? 12 : e2 >= 5 ? 7 : d.target; targetIn.value = String(d.target); } });
+      body = [].concat(
+        field("English name", text("f-name", "name", "e.g. Comparative Politics")),
+        field("Short label", text("f-short", "short", "Shown in the cells; leave empty to use the English name")),
+        field("Danish name", text("f-da", "da", "e.g. Komparativ politik")),
+        field("ECTS", ectsIn),
+        field("Sessions", targetIn, "Target number of teaching sessions (12 for 10 ECTS, 7 for 5 ECTS)"),
+        field("Lecturer", text("f-lect", "lect", "Name(s)")),
+        field("Language", select("f-lang", "lang", [["", "Not set"]].concat(LANGS.map(function (l) { return [l, l]; })))),
+        field("Students", select("f-track", "track", [["all", "All students on the tab"], ["BA", "BA students only"], ["MA", "MA students only"]].concat(d.track === "both" ? [["both", "Shared BA + MA"]] : []))),
+        field("Tab", select("f-cohort", "cohort", state.tabs.map(function (tb) { return [tb.cohort, tabLabel(tb)]; }), true)),
+        others.length ? field("Also show on", also, "Same sessions, shown on these tabs too") : [],
+        field("Elective group", text("f-elective", "elective", "Optional"), "Courses with the same group name are alternatives and may run at the same time"),
+        field("Colour", sw));
+      var nSess = editor.key ? state.sessions.filter(function (s) { return s.c === editor.key; }).length : 0;
+      actions = [
+        editor.key ? (editor.confirmDelete
+          ? h("button", { class: "btn danger-solid", onclick: function () { deleteCourse(editor.key); } }, "Delete course and its " + nSess + (nSess === 1 ? " session" : " sessions"))
+          : h("button", { class: "btn danger", onclick: function () { editor.confirmDelete = true; render(); } }, "Delete course…")) : null,
+        h("span", { class: "grow" }),
+        h("button", { class: "btn", onclick: function () { editor = null; render(); } }, "Cancel"),
+        h("button", { class: "btn primary", onclick: saveCourse }, editor.key ? "Apply changes" : "Add course")];
+    } else {
+      title = editor.key ? "Edit tab" : "New tab";
+      var tb = editor.key && state.tabs.filter(function (x) { return x.id === editor.key; })[0];
+      var own = tb ? Object.keys(state.courses).filter(function (k) { return state.courses[k].cohort === tb.cohort; }).length : 0;
+      var idx = tb ? state.tabs.indexOf(tb) : -1;
+      body = [].concat(
+        field("Level", select("f-level", "level", [["BA", "BA"], ["MA", "MA"], ["", "None"]])),
+        field("Name", text("f-tname", "name", "e.g. Semester 4")),
+        field("Subtitle", text("f-tsub", "sub", "e.g. Business Economics")),
+        tb ? field("Position", h("div", { class: "row", id: "f-pos" },
+          h("button", { class: "btn", disabled: idx <= 0, onclick: function () { moveTab(tb.id, -1); } }, "Move left"),
+          h("button", { class: "btn", disabled: idx >= state.tabs.length - 1, onclick: function () { moveTab(tb.id, 1); } }, "Move right"))) : []);
+      actions = [
+        tb ? (own ? h("span", { class: "help" }, "To delete this tab, first delete or move its " + own + (own === 1 ? " course." : " courses."))
+          : editor.confirmDelete ? h("button", { class: "btn danger-solid", onclick: function () { deleteTab(tb.id); } }, "Delete this tab")
+          : h("button", { class: "btn danger", onclick: function () { editor.confirmDelete = true; render(); } }, "Delete tab…")) : null,
+        h("span", { class: "grow" }),
+        h("button", { class: "btn", onclick: function () { editor = null; render(); } }, "Cancel"),
+        h("button", { class: "btn primary", onclick: saveTab }, editor.key ? "Apply changes" : "Add tab")];
+    }
+    var back = h("div", { class: "modal-back", onclick: function (e) { if (e.target === back) { editor = null; render(); } } },
+      h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title },
+        h("h2", null, title),
+        editor.error ? h("div", { class: "form-error" }, editor.error) : null,
+        h("div", { class: "form-grid" }, body),
+        h("div", { class: "modal-actions" }, actions)));
+    return back;
+  }
+  function snap() { return clone({ sessions: state.sessions, courses: state.courses, tabs: state.tabs }); }
+  function undo() { if (!undoStack.length) return; var u = undoStack.pop(); if (Array.isArray(u)) state.sessions = u; else { state.sessions = u.sessions; state.courses = u.courses; if (u.tabs) state.tabs = u.tabs; } dirty = undoStack.length > 0 || JSON.stringify([state.sessions, state.courses, state.tabs]) !== JSON.stringify([saved.sessions, saved.courses, saved.tabs]); if (sel && !byId(sel)) sel = null; render(); }
   function discard() { state = clone(saved); undoStack = []; dirty = false; sel = null; placing = null; statusMsg = ""; render(); }
 
   // ---------------------------------------------------------------- storage (Cloudflare Worker)
@@ -475,6 +631,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
     var checks = runChecks();
     var bad = {}; checks.forEach(function (c) { c.ids.forEach(function (id) { bad[id] = true; }); });
     var t = state.tabs.filter(function (x) { return x.id === tab; })[0];
+    if (!t) { t = state.tabs[0]; tab = t.id; }
     var scrollEl = app.querySelector(".scroller"); var sx = scrollEl ? scrollEl.scrollLeft : 0; var sy = window.scrollY;
     app.textContent = "";
     // header + save bar
@@ -508,6 +665,7 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
         onclick: function () { tab = x.id; store("tt-tab", tab); sel = null; placing = null; picking = null; clip = null; render(); } },
         h("b", null, (x.level ? x.level + " " : "") + x.name), h("span", null, x.sub), n ? h("span", { class: "count", title: n + " issue(s)" }, String(n)) : null));
     });
+    if (canEdit) tabs.appendChild(h("button", { class: "tab addtab", onclick: function () { openTabEditor(null); } }, "+ New tab"));
     app.appendChild(tabs);
     // inspector / placing banner
     var s = sel && byId(sel);
@@ -551,6 +709,15 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       app.appendChild(h("div", { class: "banner tool" },
         h("div", { class: "grow" }, h("b", null, (s.kind ? KIND[s.kind] + (s.form ? " (" + FORMS[s.form] + ")" : "") + ": " : "") + c.name), " · " + fmt(s.d) + ", " + SLOTNAME[s.slot] + (s.time ? " (" + s.time + ")" : "") + (s.reserve ? " · reserve slot" : ""),
           h("div", { class: "sub" }, canEdit ? "Drag it, or click another slot to move it there." : "")),
+        canEdit && !s.reserve ? (function () {
+          var cs = h("select", { id: "f-course", class: "formsel", onchange: function (e) { var v = e.target.value; if (v && v !== s.c) commit(function () { s.c = v; }); } });
+          state.tabs.forEach(function (tb) {
+            var g = h("optgroup", { label: tabLabel(tb) });
+            Object.keys(state.courses).forEach(function (k) { if (state.courses[k].cohort !== tb.cohort) return; var o = h("option", { value: k }, state.courses[k].name); if (k === s.c) o.selected = true; g.appendChild(o); });
+            if (g.children.length) cs.appendChild(g);
+          });
+          return h("label", { for: "f-course" }, "Course", cs);
+        })() : null,
         canEdit && !s.reserve ? h("div", { class: "seg", role: "group", "aria-label": "Type" },
           h("button", { "aria-pressed": !s.kind ? "true" : "false", onclick: function () { if (s.kind) commit(function () { delete s.kind; delete s.form; }); } }, "Teaching"),
           h("button", { "aria-pressed": s.kind === "exam" ? "true" : "false", onclick: function () { if (s.kind !== "exam") commit(function () { s.kind = "exam"; }); } }, "Exam"),
@@ -644,7 +811,11 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       h("span", null, h("i", { style: "border:1.5px dotted var(--faint)" }), "Reserve slot"),
       h("span", null, h("i", { style: "background:var(--warn);border-radius:50%;width:12px" }), "Breaks a rule (see Checks)")));
     // panels
-    var cp = h("div", { class: "panel" }, h("h2", null, "Courses"));
+    var cp = h("div", { class: "panel" }, h("div", { class: "panel-head" }, h("h2", null, "Courses"),
+      canEdit ? h("div", { class: "row" },
+        h("button", { class: "btn", onclick: function () { openTabEditor(t.id); } }, "Edit tab"),
+        h("button", { class: "btn", onclick: function () { openCourseEditor(null); } }, "+ New course")) : null));
+    if (!Object.keys(state.courses).some(function (k) { return onTab(state.courses[k], t.cohort); })) cp.appendChild(h("p", { class: "hint" }, canEdit ? "No courses on this tab yet. Use “+ New course” to add one." : "No courses on this tab yet."));
     Object.keys(state.courses).forEach(function (k) {
       var c = state.courses[k]; if (!onTab(c, t.cohort)) return;
       var n = state.sessions.filter(function (x) { return x.c === k && teaching(x); }).length;
@@ -662,7 +833,8 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
             return ls;
           })() : (c.lang ? " · " + c.lang : "")), h("div", { class: "m ex" }, exl)),
         h("span", { class: "tally" + (n < c.target ? " off" : "") }, n + " / " + c.target),
-        canEdit ? h("button", { class: "btn", onclick: function () { placing = k; sel = null; picking = null; render(); } }, "+ Add") : h("span")));
+        canEdit ? h("div", { class: "row" }, h("button", { class: "btn", onclick: function () { openCourseEditor(k); }, title: "Edit or delete this course" }, "Edit"),
+          h("button", { class: "btn", onclick: function () { placing = k; sel = null; picking = null; render(); } }, "+ Add")) : h("span")));
     });
     var mineChecks = checks.filter(function (c) { return c.tab === tab; });
     var ck = h("div", { class: "panel" }, h("h2", null, "Checks"));
@@ -694,9 +866,15 @@ details.notes ul{margin:10px 0 0;padding-left:18px;color:var(--muted);font-size:
       }
       app.appendChild(hist);
     }
+    if (editor && canEdit) {
+      app.appendChild(renderEditor());
+      var first = app.querySelector(".modal input, .modal select");
+      if (first && !app.querySelector(".modal :focus")) try { first.focus({ preventScroll: true }); } catch (e) {}
+    }
   }
 
   document.addEventListener("keydown", function (e) {
+    if (editor) { if (e.key === "Escape") { editor = null; render(); } return; }
     if (e.key === "Escape" && (sel || placing || picking || clip)) { sel = null; placing = null; picking = null; clip = null; render(); }
     var inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if ((e.ctrlKey || e.metaKey) && !inField && canEdit) {
